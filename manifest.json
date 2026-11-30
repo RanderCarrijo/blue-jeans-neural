@@ -1,7 +1,7 @@
 {
   "id": "blue-jeans-neural",
   "name": "Blue Jeans Neural",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minAppVersion": "1.15.1",
   "description": "Visualize vault connections with traveling pulses and gradually revealed note titles.",
   "author": "Rander Carrijo",
