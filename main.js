@@ -1,9 +1,15 @@
-const { ItemView, Plugin } = require('obsidian');
+const { ItemView, Plugin, getAllTags } = require('obsidian');
 
 const VIEW = 'blue-jeans-neural';
 const TAU = 2 * Math.PI;
 const LIMIT = 750;
 const EDGE_LIMIT = 3000;
+const PULSE_LEVELS = {
+  suave: { budget: 24, speed: .32 },
+  normal: { budget: 56, speed: .49 },
+  intenso: { budget: 96, speed: .72 },
+};
+const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 module.exports = class BlueJeansNeural extends Plugin {
   onload() {
@@ -36,6 +42,9 @@ class NeuralView extends ItemView {
     this.nodes = [];
     this.edges = [];
     this.elapsed = 0;
+    this.depth = 1;
+    this.intensity = 'normal';
+    this.focused = new Set();
   }
 
   getViewType() { return VIEW; }
@@ -49,6 +58,26 @@ class NeuralView extends ItemView {
     const toggle = toolbar.createEl('button', { text: 'Modo neural', attr: { 'aria-pressed': 'false' } });
     const status = toolbar.createSpan({ attr: { 'aria-live': 'polite' } });
     toolbar.createSpan({ cls: 'bjn-version', text: this.version });
+    const filters = this.contentEl.createDiv('bjn-filters');
+    const input = (label, placeholder) => filters.createEl('input', {
+      type: 'search', attr: { 'aria-label': label, placeholder },
+    });
+    const select = (label, options) => {
+      const el = filters.createEl('select', { attr: { 'aria-label': label, title: label } });
+      for (const [value, text] of options) el.createEl('option', { text, value });
+      return el;
+    };
+    const search = input('Buscar nota', 'Buscar nota');
+    const results = select('Resultados da busca', []);
+    const focus = filters.createEl('button', { text: 'Centralizar' });
+    this.folder = input('Filtrar por pasta', 'Pasta (ex.: Projetos)');
+    this.tag = input('Filtrar por tag', 'Tag (ex.: #ideias)');
+    const depth = select('Níveis do foco', [['1', '1 nível'], ['2', '2 níveis']]);
+    const intensity = select('Intensidade dos pulsos', [['suave', 'Suave'], ['normal', 'Normal'], ['intenso', 'Intenso']]);
+    depth.value = String(this.depth);
+    intensity.value = this.intensity;
+    const clear = filters.createEl('button', { text: 'Limpar foco' });
+    const openNote = filters.createEl('button', { text: 'Abrir nota' });
     const stage = this.contentEl.createDiv('bjn-stage');
     const canvas = stage.createEl('canvas', { attr: { 'aria-label': 'Gráfico de conexões entre notas' } });
     const empty = stage.createDiv({ cls: 'bjn-empty', text: 'Nenhuma nota para exibir.' });
@@ -62,13 +91,52 @@ class NeuralView extends ItemView {
       return;
     }
 
+    const updateResults = () => {
+      const query = normalize(search.value);
+      results.empty();
+      const files = query ? this.matches.filter(file => normalize(file.basename).includes(query)).slice(0, 30) : [];
+      if (!files.length) results.createEl('option', { text: query ? 'Nenhum resultado' : 'Resultados da busca', value: '' });
+      for (const file of files) results.createEl('option', { text: file.path, value: file.path });
+      results.disabled = focus.disabled = !files.length;
+    };
+    this.updateFocusControls = () => {
+      clear.disabled = openNote.disabled = !this.focusNode;
+    };
     const sync = () => {
       this.rebuild();
       empty.hidden = this.nodes.length > 0;
       status.textContent = this.summary();
-      canvas.title = 'Arraste para mover · role para ampliar · clique em uma nota para abrir';
+      canvas.title = 'Arraste para mover · role para ampliar · clique em uma nota para focar';
+      updateResults();
+      this.updateFocusControls();
       this.refresh();
     };
+    this.registerDomEvent(search, 'input', updateResults);
+    const centerResult = () => {
+      if (!results.value) return;
+      this.focusPath = results.value;
+      sync();
+      this.centerFocus();
+    };
+    this.registerDomEvent(focus, 'click', centerResult);
+    this.registerDomEvent(search, 'keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); centerResult(); }
+    });
+    this.registerDomEvent(this.folder, 'change', sync);
+    this.registerDomEvent(this.tag, 'change', sync);
+    this.registerDomEvent(depth, 'change', () => {
+      this.depth = Number(depth.value);
+      this.updateFocus();
+      this.refresh();
+    });
+    this.registerDomEvent(intensity, 'change', () => {
+      this.intensity = intensity.value;
+      this.refresh();
+    });
+    this.registerDomEvent(clear, 'click', () => this.selectNode(undefined));
+    this.registerDomEvent(openNote, 'click', () => {
+      if (this.focusNode) void this.app.workspace.getLeaf('tab').openFile(this.focusNode.file);
+    });
     this.registerDomEvent(toggle, 'click', () => {
       this.neural = !this.neural;
       this.elapsed = 0;
@@ -109,7 +177,18 @@ class NeuralView extends ItemView {
   }
 
   rebuild() {
-    const files = this.app.vault.getMarkdownFiles();
+    const folder = normalize(this.folder?.value ?? '').replace(/^\/+|\/+$/g, '');
+    const tag = normalize(this.tag?.value ?? '').replace(/^#/, '');
+    const files = this.app.vault.getMarkdownFiles().filter(file => {
+      if (folder && !normalize(file.path).startsWith(folder + '/')) return false;
+      if (!tag) return true;
+      const cache = this.app.metadataCache.getFileCache(file);
+      return (cache ? getAllTags(cache) ?? [] : []).some(value => {
+        const name = normalize(value).slice(1);
+        return name === tag || name.startsWith(tag + '/');
+      });
+    });
+    this.matches = files;
     const links = this.app.metadataCache.resolvedLinks;
     const all = new Map(files.map(file => [file.path, { file, neighbors: new Set() }]));
     for (const [path, targets] of Object.entries(links)) {
@@ -124,7 +203,9 @@ class NeuralView extends ItemView {
     }
     this.total = files.length;
     this.hover = undefined;
+    if (!all.has(this.focusPath)) this.focusPath = undefined;
     this.nodes = [...all.values()].sort((a, b) =>
+      Number(b.file.path === this.focusPath) - Number(a.file.path === this.focusPath) ||
       b.neighbors.size - a.neighbors.size || a.file.path.localeCompare(b.file.path)).slice(0, LIMIT);
 
     const hubs = this.nodes.slice(0, Math.min(12, Math.ceil(Math.sqrt(this.nodes.length / 4))));
@@ -158,6 +239,42 @@ class NeuralView extends ItemView {
       if (this.edges.length === EDGE_LIMIT) break;
     }
     this.labels = [...hubSet, ...this.nodes.slice(hubs.length, hubs.length + 20)];
+    this.updateFocus();
+  }
+
+  selectNode(node) {
+    this.focusPath = node?.file.path;
+    this.updateFocus();
+    this.updateFocusControls();
+    this.refresh();
+  }
+
+  centerFocus() {
+    if (!this.focusNode) return;
+    const scale = Math.min(this.width, this.height) * .47 * this.zoom;
+    this.pan = { x: -this.focusNode.x * scale, y: -this.focusNode.y * scale };
+    this.render();
+  }
+
+  updateFocus() {
+    this.focusNode = this.nodes.find(node => node.file.path === this.focusPath);
+    this.focused = new Set(this.focusNode ? [this.focusNode] : []);
+    let frontier = [...this.focused];
+    const visible = new Set(this.nodes);
+    for (let level = 0; level < this.depth && frontier.length; level++) {
+      const next = [];
+      for (const node of frontier) {
+        for (const neighbor of node.neighbors) {
+          if (!visible.has(neighbor) || this.focused.has(neighbor)) continue;
+          this.focused.add(neighbor);
+          next.push(neighbor);
+        }
+      }
+      frontier = next;
+    }
+    this.focusEdges = this.edges.filter(([a, b]) => this.focused.has(a) && this.focused.has(b));
+    this.focusLabels = [...this.focused].slice(1, 33);
+    this.elapsed = 0;
   }
 
   stop() {
@@ -221,13 +338,29 @@ class NeuralView extends ItemView {
     }
     ctx.lineWidth = .85;
     ctx.strokeStyle = colors.edge;
+    ctx.globalAlpha = this.focusNode ? .22 : 1;
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (this.focusNode) {
+      ctx.beginPath();
+      for (const [a, b] of this.focusEdges) {
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+      }
+      ctx.strokeStyle = colors.node;
+      ctx.globalAlpha = .58;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
 
     if (running) {
-      const stride = Math.max(1, Math.ceil(this.edges.length / 96));
-      for (let i = 0; i < this.edges.length; i += stride) {
-        const [a, b] = this.edges[i];
-        const phase = (t * .49 + i * .61803399) % 1;
+      const edges = this.focusNode ? this.focusEdges : this.edges;
+      const level = PULSE_LEVELS[this.intensity];
+      const density = Math.max(1, Math.sqrt(edges.length / 500));
+      const stride = Math.max(1, Math.ceil(edges.length * density / level.budget));
+      for (let i = 0; i < edges.length; i += stride) {
+        const [a, b] = edges[i];
+        const phase = (t * level.speed + i * .61803399) % 1;
         const tail = Math.max(0, phase - .15);
         const x = a.px + (b.px - a.px) * phase;
         const y = a.py + (b.py - a.py) * phase;
@@ -251,19 +384,21 @@ class NeuralView extends ItemView {
     }
 
     for (const node of this.nodes) {
-      if (node.radius > 4 || node === this.hover) {
+      const dim = this.focusNode && !this.focused.has(node) && node !== this.hover;
+      if (!dim && (node.radius > 4 || node === this.hover || node === this.focusNode)) {
         ctx.fillStyle = colors.node;
         ctx.globalAlpha = .17;
         ctx.beginPath();
         ctx.arc(node.px, node.py, node.radius + 4, 0, TAU);
         ctx.fill();
       }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = node === this.hover ? colors.pulse : colors.node;
+      ctx.globalAlpha = dim ? .22 : 1;
+      ctx.fillStyle = node === this.hover || node === this.focusNode ? colors.pulse : colors.node;
       ctx.beginPath();
       ctx.arc(node.px, node.py, node.radius, 0, TAU);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
     ctx.font = '600 12px system-ui';
     ctx.textBaseline = 'middle';
     const occupied = [];
@@ -284,7 +419,8 @@ class NeuralView extends ItemView {
       ctx.globalAlpha = 1;
     };
     if (this.hover) drawLabel(this.hover, 1);
-    if (this.neural) this.labels.forEach((node, i) => {
+    if (this.focusNode && this.focusNode !== this.hover) drawLabel(this.focusNode, 1);
+    if (this.neural || this.focusNode) (this.focusNode ? this.focusLabels : this.labels).forEach((node, i) => {
       if (node === this.hover) return;
       const cycle = (t - i * .42 + 14) % 14;
       const alpha = running ? Math.min(1, cycle / .85, (5.8 - cycle) / 1.2) : i < 10 ? 1 : 0;
@@ -327,7 +463,7 @@ class NeuralView extends ItemView {
       if (!drag) return;
       const node = !drag.moved && nearest(event.offsetX, event.offsetY);
       drag = undefined;
-      if (node) void this.app.workspace.getLeaf('tab').openFile(node.file);
+      if (node) this.selectNode(node);
     });
     this.registerDomEvent(canvas, 'pointercancel', () => { drag = undefined; });
     this.registerDomEvent(canvas, 'pointerleave', () => { this.hover = undefined; this.render(); });
