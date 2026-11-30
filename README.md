@@ -1,18 +1,25 @@
 # Blue Jeans Neural
 
-Complemento independente para o tema Blue Jeans. Abre uma aba de gráfico com as notas Markdown do cofre e seus links internos resolvidos.
+Blue Jeans Neural is a standalone Obsidian plugin that opens a graph of your vault's Markdown notes and their resolved internal links. It complements the Blue Jeans theme.
 
-![Modo neural ligado em um cofre fictício do Obsidian](screenshots/graph.png)
+![Neural mode enabled in a sample Obsidian vault](screenshots/graph.png)
 
-## Instalação manual
+## Installation
 
-1. No cofre de teste, copie a pasta `blue-jeans-neural` contendo `main.js`, `manifest.json` e `styles.css` para `.obsidian/plugins/`.
-2. Reinicie o Obsidian e ative **Blue Jeans Neural** em **Plugins da comunidade**.
-3. Use o ícone de rede na barra lateral ou o comando **Abrir gráfico neural**.
-4. Clique em **Modo neural** para alternar entre o gráfico estático e pulsos contínuos, movimento orbital sutil e nomes em sequência. Passe o cursor sobre um nó para ver seu nome. Arraste para navegar e role para aplicar zoom. Clique em um nó para focar suas conexões ou use **Abrir nota**.
-5. Busque uma nota pelo nome e clique em **Centralizar**. Em **Pasta**, informe o caminho a partir da raiz do cofre. Em **Tag**, informe uma tag como `#ideias`. As duas condições podem ser combinadas.
-6. Escolha **1 nível** ou **2 níveis** para expandir o foco. Use **Suave**, **Normal** ou **Intenso** para ajustar os pulsos. Redes densas exibem menos pulsos simultâneos.
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Blue Jeans Neural**, then install and enable it. The plugin requires Obsidian 1.15.1 or later.
 
-Testado no Obsidian 1.15.1 para desktop. A animação pausa quando a aba fica oculta e a preferência do sistema por movimento reduzido mantém o gráfico estático. Em cofres grandes, a visualização prioriza as 750 notas mais conectadas e desenha até 3.000 conexões. Os dados ficam no cofre.
+For manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/RanderCarrijo/blue-jeans-neural/releases/latest) and place them in `.obsidian/plugins/blue-jeans-neural/` inside your vault. Restart Obsidian and enable the plugin under **Community plugins**.
+
+## Usage
+
+1. Click the network icon in the left ribbon to open the neural graph.
+2. Use the neural mode toggle to switch between a static graph and animated pulses, subtle orbital movement, and gradually revealed note titles.
+3. Hover over a node to see its title. Drag to pan and scroll to zoom. Select a node to focus on its connections, then use the open-note button to open the note.
+4. Search by note name and use the center button to bring it into view. Filter by a folder path relative to the vault root, by a tag such as `#ideas`, or by both.
+5. Choose one or two levels of connections and adjust the pulse intensity. Dense graphs display fewer pulses at once.
+
+The plugin pauses animation when the tab is hidden and keeps the graph static when the system's reduced motion preference is enabled. Large vaults display up to 750 of the most connected notes and 3,000 connections. Vault data stays local.
+
+Tested on Obsidian 1.15.1 for desktop.
 
 Rander Carrijo
