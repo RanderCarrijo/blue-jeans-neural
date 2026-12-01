@@ -23,7 +23,7 @@ module.exports = class BlueJeansNeural extends Plugin {
       }
       await workspace.revealLeaf(leaf);
     };
-    this.addRibbonIcon('network', 'Abrir gráfico neural', open);
+    this.addRibbonIcon('orbit', 'Abrir gráfico neural', open);
     this.addCommand({ id: 'open', name: 'Abrir gráfico neural', callback: open });
   }
 
@@ -36,7 +36,7 @@ class NeuralView extends ItemView {
   constructor(leaf, version) {
     super(leaf);
     this.version = version;
-    this.neural = false;
+    this.neural = true;
     this.zoom = 1;
     this.pan = { x: 0, y: 0 };
     this.nodes = [];
@@ -49,13 +49,13 @@ class NeuralView extends ItemView {
 
   getViewType() { return VIEW; }
   getDisplayText() { return 'Gráfico neural'; }
-  getIcon() { return 'network'; }
+  getIcon() { return 'orbit'; }
 
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass('blue-jeans-neural');
     const toolbar = this.contentEl.createDiv('bjn-toolbar');
-    const toggle = toolbar.createEl('button', { text: 'Modo neural', attr: { 'aria-pressed': 'false' } });
+    const toggle = toolbar.createEl('button', { text: 'Modo neural', attr: { 'aria-pressed': String(this.neural) } });
     const status = toolbar.createSpan({ attr: { 'aria-live': 'polite' } });
     toolbar.createSpan({ cls: 'bjn-version', text: this.version });
     const filters = this.contentEl.createDiv('bjn-filters');
